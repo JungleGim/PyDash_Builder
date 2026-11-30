@@ -41,6 +41,10 @@ Popup_types = {'INFO':1,     #generic notification window
 XMLgen_mode = { 'EDTR': 1,   #editor XML file type
                 'DASH': 2}   #dash configuration file type
 
+#---xml generation mode
+CAN_dataOrder = { 'BIG': 1,   #Big Endian
+                  'LIL': 2}   #Little Endian
+
 #-----------------------------common functions-----------------------------
 def bool_str(val):
     """converts string to boolean value
@@ -899,16 +903,34 @@ class CAN_ch:
                 elif attr == 'scalar' and (self.scalar == 0 or self.scalar == ''):
                     tmp_err_list.update({self.name +'-'+ attr:'Scalar value is invalid. Cannot be 0 or blank.'})
 
-        if self.OBD2 is True and (self.OBD2_PID is None or self.OBD2_PID == ''):
-            tmp_err_list.update({self.name +'-'+ attr:'OBD2 enabled channel must have a PID defined.'})
-
         #--RTR parameter Checks
         if self.rem_req == True and (self.req_freq is None or self.req_freq == ''):
             tmp_err_list.update({self.name +'-'+ 'RTR':'RTR is en but no freq defined'})
 
-        #--start/stop bit checks
-        if self.stop_bit < self.start_bit:
-            tmp_err_list.update({self.name +'-'+ 'bits':'Calculation stop bit cannot be before start bit'})
+        #--data format specific checks
+        total_bits = self.dlc*8 #total number of bits in a data packet
+        if not (0 <= self.start_bit < total_bits and 0 <= self.stop_bit < total_bits):
+            tmp_err_list.update({self.name +'-'+ 'bits':'start_bit or stop_bit outside range'})
+
+        #TODO: this really should be big/little endian for start/stop and then ALSO OBD2 specific checks like PID, DLC, etc.    
+        if self.OBD2 is True:   #OBD2 data format
+            if self.ext == True:
+                tmp_err_list.update({self.name +'-'+ 'Config':'Extended frame cannot be TRUE for OBD2'})
+            if self.dlc != 8:
+                tmp_err_list.update({self.name +'-'+ 'Config':'DLC for OBD2 must be 8'})
+            if self.OBD2_PID is None or self.OBD2_PID == '':
+                tmp_err_list.update({self.name +'-'+ 'Config':'OBD2 PID must be defined'})
+            bit = self.start_bit
+            while bit != self.stop_bit:
+                bit_in_byte = bit % 8
+                bit = bit + 15 if bit_in_byte == 0 else bit - 1
+                if not 0 <= bit < total_bits:
+                    tmp_err_list.update({self.name +'-'+ 'bits':'stop_bit is not reachable from start_bit'})
+                    break
+        else:                   #normal CAN format
+            if self.stop_bit < self.start_bit:
+                tmp_err_list.update({self.name +'-'+ 'bits':'stop bit cannot be before start bit'})
+
 
         return tmp_err_list #return error list
 

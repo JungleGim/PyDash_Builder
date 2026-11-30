@@ -11,6 +11,7 @@ from .sys import *
 from .com_defs import dash_font, CAN_ch     #needed for adding fonts, CANchannels
 from .com_defs import dash_page             #needed for Dash Pages
 from .com_defs import DashEle_types         #needed for element processing
+from .com_defs import CAN_dataOrder         #needed for CAN channels
 from .com_defs import Ele_Order             #needed for element ordering in editor
 from .com_defs import Move_Page             #needed for page manipulation
 from .com_defs import updPages              #needed to update pages on config changes
@@ -1384,7 +1385,9 @@ class wndw_CANch(tk.Toplevel):
             if ch_bytes is None or ch_bytes =='' or int_str(ch_bytes) < 1:       #unable to select start/stop if DLC is not set
                 messagebox.showwarning("Warning", "DLC is not set. DLC value is required before selecting bit range")
             else:
-                sel_bits = self.BitRangeHelper(self,ch_bytes)
+                #TODO: this should be tied to a can channel "endianess" var but using OBD2 for now
+                order = CAN_dataOrder['BIG'] if self.OBD2_var.get() else CAN_dataOrder['LIL']
+                sel_bits = self.BitRangeHelper(self, ch_bytes, order)
 
             #if a valid result was set (signified by no "none" values in result)
             if sel_bits is not None and sel_bits.result is not None:
@@ -1394,8 +1397,12 @@ class wndw_CANch(tk.Toplevel):
         class BitRangeHelper(tk.Toplevel):
             """toplevel window for modifing CAN channel configuration definitions. When instancing, if no configuration
             information is passed, all fields are left blank. If a configuration is passed, the available entry fields
-            are populated with the passed values for modification."""
-            def __init__(self, master, byte_count):
+            are populated with the passed values for modification.
+            
+            big-endian displays the bit numbering as the data packet is received.
+            little-endian re-orders the bytes from their recieved order to be more visually obvious
+            """
+            def __init__(self, master, byte_count, byte_order):
                 super().__init__(master)
                 self.grab_set()                         #force focus
                 self.title("CAN Byte Range Selector")   #title bar
@@ -1403,15 +1410,20 @@ class wndw_CANch(tk.Toplevel):
                 self.result = None                      #var to hold updated font
                 self.byte_count = int_str(byte_count)
                 self.bit_count = self.byte_count * 8
+                self.byte_order = byte_order
 
                 #-state handling
                 self.first_click = None
                 self.start_bit = None
                 self.end_bit = None
-                self.buttons = []
+                self.buttons = []           #the clicked buttons
+                self.visual_order = []      #and their visual order for spanning ranges
 
                 #----build the selection interface
-                bits_frame = tk.Frame(self, padx=10, pady=10); bits_frame.pack()
+                order_name = "Big Endian" if self.byte_order == CAN_dataOrder['BIG'] else "Little Endian"    #set the byte order
+                data_order = tk.Label(self, text=f"Order: {order_name}", font=font_hdr2)
+                data_order.pack(pady=(10, 0))
+                bits_frame = tk.Frame(self, padx=10, pady=10); bits_frame.pack()            #make a frame for holding the bits
 
                 for byte_index in range(self.byte_count):   #loop through all the bytes for the passed DLC
                     byte_frame = tk.Frame(bits_frame)       #make a frame for each byte for better visual separation
@@ -1421,8 +1433,9 @@ class wndw_CANch(tk.Toplevel):
                     byte_label.grid(row=0, column=0, columnspan=8)
 
                     for bit_offset in range(8):             #then cycle through all the bits to make the selection buttons
-                        bit_index = byte_index * 8 + bit_offset
-                        button = tk.Button(byte_frame, text=str(bit_index),width=2,padx=0,command=lambda bit=bit_index: self.select_bit(bit))
+                        bit_number = byte_index * 8 + (7 - bit_offset)  #display order for big endian
+                        self.visual_order.append(bit_number)            #and keep track of the visual order
+                        button = tk.Button(byte_frame, text=str(bit_number),width=2,padx=0,command=lambda bit=bit_number: self.select_bit(bit))
                         button.grid(row=1, column=bit_offset, padx=0, pady=4)
                         self.buttons.append(button)
 
@@ -1435,38 +1448,60 @@ class wndw_CANch(tk.Toplevel):
                 tk.Button(controls, text="Cancel", command=self.destroy).pack(side="left", padx=4)
                 
                 self.wait_window()  #wait in this window until destroyed
-
-            def select_bit(self, bit_index):
+           
+            def get_traversal_order(self):
+                """function gets the traversal order, for differentiating big and little endian"""
+                #default return a little endian order
+                tmp_restult = list(range(self.bit_count))  # 0, 1, 2, ..., 63
+                if self.byte_order == CAN_dataOrder["BIG"]: #if big endian, then return the modified order
+                    tmp_restult = self.visual_order # 7, 6, ..., 0, 15, 14, ..., 8
+                return tmp_restult
+            
+            def select_bit(self, bit_number):
                 """function to handle the user selecting start/end bits"""
                 if self.first_click is None or self.end_bit is not None:    #if nothing is set, then the start bit is being chosen
-                    self.first_click = bit_index
-                    self.start_bit = bit_index
+                    self.first_click = bit_number
+                    self.start_bit = bit_number
                     self.end_bit = None
                 else:                                                       #otherwise the stop bit is being selected
-                    self.start_bit = min(self.first_click, bit_index)
-                    self.end_bit = max(self.first_click, bit_index)
+                    self.end_bit = bit_number
                 self.update_display()                                       #update results when done
 
             def update_display(self):
                 """function to update the visual appearance of the selected buttons to help with visual ques.
                 This function is called anytime an update to the selection is made"""
-                for bit_index, button in enumerate(self.buttons):           #cycle through all buttons that have been generated
-                    if self.end_bit is None:                                    #no end button has been selected
-                        selected = bit_index == self.start_bit                      #so the updated "sunken" display should only be the start bit
-                    else:                                                       #otherwise
-                        selected = self.start_bit <= bit_index <= self.end_bit      #an end button has been selected, so the "selected" status falls between them
 
-                    button.configure(                                                   #update the button configuration
-                        relief="sunken" if selected else "raised",                          #to "sunken" if "selected" means the bit buttons are within range
-                        background="#a8d5ff" if selected else "SystemButtonFace",         #and change the background color
+                traversal_order = self.get_traversal_order()                #get the order to highlight bits
+                if self.start_bit is None:                                  #if no start bit has been selected
+                    selected_bits = set()                                       #clear out the selected bits
+                    first_pos = last_pos = None                                 #and set to none
+                elif self.end_bit is None:                                  #if the start has been selected but not the end
+                    selected_bits = {self.start_bit}                            #then include the start bit in the selected bits
+                    first_pos = traversal_order.index(self.start_bit)           #and update the first position of highlights
+                    last_pos = None                                             #but clear the last position
+                else:                                                       #otherwise both have been selected
+                    first_pos = traversal_order.index(self.start_bit)           #so set the first
+                    last_pos = traversal_order.index(self.end_bit)              #and last positions
+                    low = min(first_pos, last_pos)                              #get the lower
+                    high = max(first_pos, last_pos)                             #and upper bounds for the traversal highlighting
+                    selected_bits = set(traversal_order[low:high + 1])          #and identify the selected bits
+
+                for bit_number, button in zip(self.visual_order, self.buttons): #update the selected bits appropriately
+                    selected = bit_number in selected_bits
+                    button.configure(
+                        relief="sunken" if selected else "raised",
+                        background="#a8d5ff" if selected else "SystemButtonFace",
                     )
 
-                if self.start_bit is None:                                          #update the selection label based on the selection status
+                #and lastly update the helper text according to state
+                if self.start_bit is None:
                     self.range_label.configure(text="Select a start bit.")
                 elif self.end_bit is None:
-                    self.range_label.configure(text=f"Start bit: {self.start_bit} — select an end bit.")
+                    self.range_label.configure(
+                        text=f"Start bit: {self.start_bit} — select an end bit."
+                    )
                 else:
-                    total_bits = self.end_bit - self.start_bit + 1
+                    total_bits = abs(first_pos - last_pos) + 1
                     self.range_label.configure(
                         text=(
                             f"Start bit: {self.start_bit}  |  "
@@ -2540,7 +2575,7 @@ class vw_EditorWidget_props:
         self.entry_WarnHi.grid(row=13, column=1, padx=10, pady=(10,0))
         
         #self.lim_DngrHi = int_str(kwargs.get('DNGR_HI', None))  #danger high limit
-        lbl_DngrHi = tk.Label(self.prop_frame, text="Danger Lo Lim", font=font_hdr2)
+        lbl_DngrHi = tk.Label(self.prop_frame, text="Danger Hi Lim", font=font_hdr2)
         lbl_DngrHi.grid(row=14, column=0, padx=10, pady=10)
         self.entry_DngrHi = tk.Entry(self.prop_frame, width=15)
         self.entry_DngrHi.value = tk.StringVar(); self.entry_DngrHi.config(textvariable=self.entry_DngrHi.value)
@@ -2807,7 +2842,7 @@ class vw_EditorWidget_props:
         self.entry_WarnHi.grid(row=14, column=1, padx=10, pady=(10,0))
         
         #self.lim_DngrHi = int_str(kwargs.get('DNGR_HI', None))  #danger high limit
-        lbl_DngrHi = tk.Label(self.prop_frame, text="Danger Lo Lim", font=font_hdr2)
+        lbl_DngrHi = tk.Label(self.prop_frame, text="Danger Hi Lim", font=font_hdr2)
         lbl_DngrHi.grid(row=15, column=0, padx=10, pady=10)
         self.entry_DngrHi = tk.Entry(self.prop_frame, width=15)
         self.entry_DngrHi.value = tk.StringVar(); self.entry_DngrHi.config(textvariable=self.entry_DngrHi.value)
