@@ -8,10 +8,10 @@ Function:   This file contains the various tkinter class definitions for seconda
 """
 
 from .sys import *
-from .com_defs import dash_font, CAN_ch     #needed for adding fonts, CANchannels
-from .com_defs import dash_page             #needed for Dash Pages
+from .com_defs import dash_font, CAN_ch     #definition for adding fonts, CANchannels
+from .com_defs import dash_page             #definition for Dash Pages
 from .com_defs import DashEle_types         #needed for element processing
-from .com_defs import CAN_dataOrder         #needed for CAN channels
+from .com_defs import Endian_order          #needed for CAN channels
 from .com_defs import Ele_Order             #needed for element ordering in editor
 from .com_defs import Move_Page             #needed for page manipulation
 from .com_defs import updPages              #needed to update pages on config changes
@@ -20,7 +20,7 @@ from .com_defs import tup_str               #needed for deletion error messages
 from .com_defs import int_str               #needed for various handling
 from .com_defs import elePad_create         #needed for danger/warning color window
 from tkinter import Text, Scrollbar         #needed for help file
-from .com_defs import Label_Static, Label_Data, Indicator_Bullet, Indicator_Bar     #needed for handling properties
+from .com_defs import Label_Static, Label_Data, Indicator_Bullet, Indicator_Bar     #definitions for handling properties
 from .com_defs import file_open_dialogue
 
 class wndw_Colors(tk.Toplevel):
@@ -1208,6 +1208,7 @@ class wndw_CANch(tk.Toplevel):
             self.dlc_var = tk.StringVar()
             self.RTR_var = tk.BooleanVar()
             self.RTRfreq_var = tk.StringVar()
+            self.endian_var = tk.StringVar()
             self.startBit_var = tk.StringVar()
             self.stopBit_var = tk.StringVar()
             self.calc_scalar_var = tk.StringVar()
@@ -1267,33 +1268,39 @@ class wndw_CANch(tk.Toplevel):
             #separator line
             ttk.Separator(self.frm_main, orient=tk.HORIZONTAL).grid(row=9, column=0, columnspan=2, padx=(10.0), sticky=tk.EW)
 
+            lbl_endian = tk.Label(self.frm_main, text="Endianess", font=font_hdr2)
+            lbl_endian.grid(row=10, column=0, padx=10, pady=(10,0))
+            cbo_endian = ttk.Combobox(self.frm_main, values=list(Endian_order.keys()), textvariable=self.endian_var)
+            cbo_endian.set("Select Endianess")
+            cbo_endian.grid(row=10, column=1, padx=10, pady=(10,0))
+
             #-Calc Start Bit
             lbl_frames = tk.Label(self.frm_main, text="Start Bit", font=font_hdr2)
-            lbl_frames.grid(row=10, column=0, padx=10, pady=(10,0))
-            self.entry_frames = tk.Entry(self.frm_main, width=20, textvariable=self.startBit_var)
-            self.entry_frames.grid(row=10, column=1, padx=10, pady=(10,0))
+            lbl_frames.grid(row=11, column=0, padx=10, pady=(10,0))
+            entry_start = tk.Entry(self.frm_main, width=20, textvariable=self.startBit_var)
+            entry_start.grid(row=11, column=1, padx=10, pady=(10,0))
 
             #-Calc Stop Bit
             lbl_frames = tk.Label(self.frm_main, text="Stop Bit", font=font_hdr2)
-            lbl_frames.grid(row=11, column=0, padx=10, pady=(10,0))
-            self.entry_frames = tk.Entry(self.frm_main, width=20, textvariable=self.stopBit_var)
-            self.entry_frames.grid(row=11, column=1, padx=10, pady=(10,0))
+            lbl_frames.grid(row=12, column=0, padx=10, pady=(10,0))
+            entry_stop = tk.Entry(self.frm_main, width=20, textvariable=self.stopBit_var)
+            entry_stop.grid(row=12, column=1, padx=10, pady=(10,0))
 
             #--bit helper window for start/stop bits
             btn_save=tk.Button(self.frm_main,text="Start/Stop Bit Helper", command=self.launch_BitRange_helper)
-            btn_save.grid(row=12, column=0, padx=10, pady=(10,0), columnspan=2)
+            btn_save.grid(row=13, column=0, padx=10, pady=(10,0), columnspan=2)
 
             #-Calc scalar
             lbl_scalar = tk.Label(self.frm_main, text="Calc Scalar", font=font_hdr2)
-            lbl_scalar.grid(row=13, column=0, padx=10, pady=(10,0))
+            lbl_scalar.grid(row=14, column=0, padx=10, pady=(10,0))
             entry_scalar = tk.Entry(self.frm_main, width=20, textvariable=self.calc_scalar_var)
-            entry_scalar.grid(row=13, column=1, padx=10, pady=(10,0))
+            entry_scalar.grid(row=14, column=1, padx=10, pady=(10,0))
 
             #-Calc Offset
             lbl_ofst = tk.Label(self.frm_main, text="Calc Offset", font=font_hdr2)
-            lbl_ofst.grid(row=14, column=0, padx=10, pady=10)
+            lbl_ofst.grid(row=15, column=0, padx=10, pady=10)
             entry_ofst = tk.Entry(self.frm_main, width=20, textvariable=self.calc_offset_var)
-            entry_ofst.grid(row=14, column=1, padx=10, pady=10)
+            entry_ofst.grid(row=15, column=1, padx=10, pady=10)
 
             #---control buttons
             self.frm_cntl = tk.Frame(self, highlightthickness=0)
@@ -1312,14 +1319,13 @@ class wndw_CANch(tk.Toplevel):
                 self.dlc_var.set(passed_ch.dlc)
                 self.RTR_var.set(passed_ch.rem_req)
                 self.RTRfreq_var.set(passed_ch.req_freq)
+                self.endian_var.set(passed_ch.endian)
                 self.startBit_var.set(passed_ch.start_bit)
                 self.stopBit_var.set(passed_ch.stop_bit)
                 self.calc_scalar_var.set(passed_ch.scalar)
                 self.calc_offset_var.set(passed_ch.offset)
                 self.OBD2_var.set(passed_ch.OBD2)
                 self.OBD2_PID_var.set(passed_ch.OBD2_PID)
-
-            t = self.dlc_var.get()
 
             self.RTR_en()       #enable or disable RTR freq field based on the check box
             self.OBD2_en(True)  #enable or disable OBD2 fields based on the status
@@ -1365,6 +1371,7 @@ class wndw_CANch(tk.Toplevel):
                              'DLC':self.dlc_var.get(),
                              'REM_REQ':self.RTR_var.get(),
                              'REQ_FREQ':self.RTRfreq_var.get(),
+                             'ENDIAN': self.endian_var.get(),
                              'START_BIT':self.startBit_var.get(),
                              'STOP_BIT':self.stopBit_var.get(),
                              'SCALAR':self.calc_scalar_var.get(),
@@ -1380,13 +1387,16 @@ class wndw_CANch(tk.Toplevel):
             """helper function to launch the bit range selector. This window is meant to populate the start and stop
             bits used for calculation. function handles error checking before launching and then updating of the results
             when the user is done"""
-            ch_bytes = self.dlc_var.get()   #local temp for dlc
-            sel_bits = None                 #local temp for selected bits
+            ch_bytes = self.dlc_var.get()                       #local temp for dlc
+            sel_bits = None                                     #local temp for selected bits
+            try: order = Endian_order[self.endian_var.get()]    #local temp for endianess
+            except: order = None
+
             if ch_bytes is None or ch_bytes =='' or int_str(ch_bytes) < 1:       #unable to select start/stop if DLC is not set
-                messagebox.showwarning("Warning", "DLC is not set. DLC value is required before selecting bit range")
+                messagebox.showwarning("Warning", "A DLC value is required before using bit-range helper")
+            elif order is None:
+                messagebox.showwarning("Warning", "Endianess must be chosen before using bit-range helper")
             else:
-                #TODO: this should be tied to a can channel "endianess" var but using OBD2 for now
-                order = CAN_dataOrder['BIG'] if self.OBD2_var.get() else CAN_dataOrder['LIL']
                 sel_bits = self.BitRangeHelper(self, ch_bytes, order)
 
             #if a valid result was set (signified by no "none" values in result)
@@ -1420,7 +1430,8 @@ class wndw_CANch(tk.Toplevel):
                 self.visual_order = []      #and their visual order for spanning ranges
 
                 #----build the selection interface
-                order_name = "Big Endian" if self.byte_order == CAN_dataOrder['BIG'] else "Little Endian"    #set the byte order
+                order_name = "Big Endian" if self.byte_order == Endian_order['BIG'] else "Little Endian"    #set the byte order
+
                 data_order = tk.Label(self, text=f"Order: {order_name}", font=font_hdr2)
                 data_order.pack(pady=(10, 0))
                 bits_frame = tk.Frame(self, padx=10, pady=10); bits_frame.pack()            #make a frame for holding the bits
@@ -1453,7 +1464,7 @@ class wndw_CANch(tk.Toplevel):
                 """function gets the traversal order, for differentiating big and little endian"""
                 #default return a little endian order
                 tmp_restult = list(range(self.bit_count))  # 0, 1, 2, ..., 63
-                if self.byte_order == CAN_dataOrder["BIG"]: #if big endian, then return the modified order
+                if self.byte_order == Endian_order["BIG"]: #if big endian, then return the modified order
                     tmp_restult = self.visual_order # 7, 6, ..., 0, 15, 14, ..., 8
                 return tmp_restult
             

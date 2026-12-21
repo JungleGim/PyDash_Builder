@@ -41,9 +41,9 @@ Popup_types = {'INFO':1,     #generic notification window
 XMLgen_mode = { 'EDTR': 1,   #editor XML file type
                 'DASH': 2}   #dash configuration file type
 
-#---xml generation mode
-CAN_dataOrder = { 'BIG': 1,   #Big Endian
-                  'LIL': 2}   #Little Endian
+#---BIT order for CAN frames
+Endian_order = { 'BIG': 'BIG',   #Big Endian
+                 'LIL': 'LIL'}   #Little Endian
 
 #-----------------------------common functions-----------------------------
 def bool_str(val):
@@ -872,15 +872,17 @@ class CAN_ch:
         self.OBD2_PID = kwargs.get('OBD2_PID', 0x00)            #PID being requested
 
         #-----math conversion and value
-        self.start_bit = int_str(kwargs.get('START_BIT', 0))           #start bit of calculation
-        self.stop_bit = int_str(kwargs.get('STOP_BIT', self.dlc*8))    #stop bit of calculation
-        self.scalar = int_str(kwargs.get('SCALAR', 1))                      #scalar to apply after multiplying
-        self.offset = int_str(kwargs.get('OFFSET', 0))                      #decimal offset        
+        self.endian = kwargs.get('ENDIAN', Endian_order['LIL'])         #channel name
+        self.start_bit = int_str(kwargs.get('START_BIT', 0))            #start bit of calculation
+        self.stop_bit = int_str(kwargs.get('STOP_BIT', self.dlc*8))     #stop bit of calculation
+        self.scalar = int_str(kwargs.get('SCALAR', 1))                  #scalar to apply after multiplying
+        self.offset = int_str(kwargs.get('OFFSET', 0))                  #decimal offset        
 
+        
         #--create tupple for class attributes used to save editor XML file
-        self.fields_editorCFG = ('AID', 'ext', 'dlc', 'rem_req', 'req_freq', 'start_bit', 'stop_bit', 'scalar', 'offset', 'OBD2', 'OBD2_PID')
+        self.fields_CAN_all = ('name','AID', 'ext', 'dlc', 'rem_req', 'req_freq', 'endian', 'start_bit', 'stop_bit', 'scalar', 'offset')
         #--editor XML needs some additional resolution for OBD2 vs normal channel types
-        self.fields_CAN_all = ('name','AID', 'ext', 'dlc', 'rem_req', 'req_freq', 'start_bit', 'calc_stop_bit', 'scalar', 'offset')
+        self.fields_editorCFG = ('AID', 'ext', 'dlc', 'rem_req', 'req_freq', 'endian', 'start_bit', 'stop_bit', 'scalar', 'offset', 'OBD2', 'OBD2_PID')
 
         #--create tupple for class attributes used to generate dash config file
         self.fields_dashCFG = self.fields_editorCFG
@@ -895,6 +897,7 @@ class CAN_ch:
         :returns: dict of attributes with errors
         :rtype: `dictionary` {attribute_name:"error message"}
         """
+        #--typical attribute checks
         tmp_err_list = {}   #temp dict for compiling errors
         for attr, val in self.__dict__.items():
             if self.OBD2 is False and attr in self.fields_CAN_all:
@@ -912,14 +915,7 @@ class CAN_ch:
         if not (0 <= self.start_bit < total_bits and 0 <= self.stop_bit < total_bits):
             tmp_err_list.update({self.name +'-'+ 'bits':'start_bit or stop_bit outside range'})
 
-        #TODO: this really should be big/little endian for start/stop and then ALSO OBD2 specific checks like PID, DLC, etc.    
-        if self.OBD2 is True:   #OBD2 data format
-            if self.ext == True:
-                tmp_err_list.update({self.name +'-'+ 'Config':'Extended frame cannot be TRUE for OBD2'})
-            if self.dlc != 8:
-                tmp_err_list.update({self.name +'-'+ 'Config':'DLC for OBD2 must be 8'})
-            if self.OBD2_PID is None or self.OBD2_PID == '':
-                tmp_err_list.update({self.name +'-'+ 'Config':'OBD2 PID must be defined'})
+        if self.endian == Endian_order['BIG']:      #start/stop bit order check for big endian
             bit = self.start_bit
             while bit != self.stop_bit:
                 bit_in_byte = bit % 8
@@ -927,10 +923,20 @@ class CAN_ch:
                 if not 0 <= bit < total_bits:
                     tmp_err_list.update({self.name +'-'+ 'bits':'stop_bit is not reachable from start_bit'})
                     break
-        else:                   #normal CAN format
+        elif self.endian == Endian_order['LIL']:    #start/stop bit order check for lil endian
             if self.stop_bit < self.start_bit:
                 tmp_err_list.update({self.name +'-'+ 'bits':'stop bit cannot be before start bit'})
+        else:                                       #error in endianess check
+            tmp_err_list.update({self.name +'-'+ 'endian':'endianess improperly defined'})
 
+        #--obd specific checks
+        if self.OBD2 is True:   #OBD2 data format
+            if self.ext == True:
+                tmp_err_list.update({self.name +'-'+ 'Config':'Extended frame cannot be TRUE for OBD2'})
+            if self.dlc != 8:
+                tmp_err_list.update({self.name +'-'+ 'Config':'DLC for OBD2 must be 8'})
+            if self.OBD2_PID is None or self.OBD2_PID == '':
+                tmp_err_list.update({self.name +'-'+ 'Config':'OBD2 PID must be defined'})
 
         return tmp_err_list #return error list
 
